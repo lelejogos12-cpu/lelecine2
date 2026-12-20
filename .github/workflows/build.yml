@@ -116,23 +116,17 @@ jobs:
 
           class MainActivity : Activity() {
 
-              private val nomeSerie = "lelezote67 (Zueira)"
+              private val nomeSerie = "Smallville (temporada 9)"
 
               private val capa =
                   "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS0IE7sjf9r8Lo384WDnSWT4-Dx_Heodkbge3GBcjjAoQpTvONyXvyu_fk&s=10"
 
               // >>> COLE OS LINKS AQUI (troque o que está entre aspas depois do "to")
               private val episodios = listOf(
-                  "Episódio 1" to "https://cdn.direitonapratica.com/cdns0004/02/16348.mp4?token=v2.tqcvc0.f10dvm.C1zYjamVyNPvJvYlvI6eXq",
+                  "Episódio 19" to "https://cdn.direitonapratica.com/cdns0004/02/16348.mp4?token=v2.tqcvc0.f10dvm.C1zYjamVyNPvJvYlvI6eXq",
                   "Episódio 2" to "COLE_O_LINK_2",
                   "Episódio 3" to "COLE_O_LINK_3",
-                  "Episódio 4" to "COLE_O_LINK_4",
-                  "Episódio 5" to "COLE_O_LINK_5",
-                  "Episódio 6" to "COLE_O_LINK_6",
-                  "Episódio 7" to "COLE_O_LINK_7",
-                  "Episódio 8" to "COLE_O_LINK_8",
-                  "Episódio 9" to "COLE_O_LINK_9",
-                  "Episódio 10" to "COLE_O_LINK_10",
+ 
               )
 
               private val wvcPackage = "com.instantbits.cast.webvideo"
