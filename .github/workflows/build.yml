@@ -82,10 +82,12 @@ jobs:
               <uses-permission android:name="android.permission.INTERNET" />
               <application
                   android:label="Lelecine"
+                  android:usesCleartextTraffic="true"
                   android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
                   <activity
                       android:name=".MainActivity"
                       android:exported="true"
+                      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
                       android:windowSoftInputMode="adjustResize">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
@@ -106,12 +108,16 @@ jobs:
           package com.lelecine.app
 
           import android.app.Activity
+          import android.app.Dialog
           import android.content.ActivityNotFoundException
           import android.content.Context
           import android.content.Intent
+          import android.content.pm.ActivityInfo
+          import android.content.res.ColorStateList
           import android.graphics.BitmapFactory
           import android.graphics.Color
           import android.graphics.Typeface
+          import android.graphics.drawable.ColorDrawable
           import android.graphics.drawable.GradientDrawable
           import android.net.Uri
           import android.os.Bundle
@@ -119,13 +125,18 @@ jobs:
           import android.view.Gravity
           import android.view.View
           import android.view.ViewGroup
+          import android.view.Window
+          import android.view.WindowManager
           import android.widget.EditText
           import android.widget.FrameLayout
           import android.widget.ImageView
           import android.widget.LinearLayout
+          import android.widget.MediaController
+          import android.widget.ProgressBar
           import android.widget.ScrollView
           import android.widget.TextView
           import android.widget.Toast
+          import android.widget.VideoView
           import java.net.URL
           import java.security.MessageDigest
           import java.security.SecureRandom
@@ -156,7 +167,7 @@ jobs:
                       listOf(
                           "Episódio 19" to "https://cdn.direitonapratica.com/cdns0004/02/16348.mp4?token=v2.tqcvc0.f10dvm.C1zYjamVyNPvJvYlvI6eXq",
                           "Episódio 20" to "COLE_O_LINK_2",
-                          "Episódio 21" to "COLE_O_LINK_3",
+                          "Episódio 21" to "COLE_O_LINK_3"
                       )
                   )
               )
@@ -175,6 +186,8 @@ jobs:
               private var dp = 1f
               private var tela = "login"
               private var loginVoltar = false
+              private var serieAtual: Serie? = null
+              private var player: VideoView? = null
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
@@ -185,9 +198,15 @@ jobs:
                   if (usuario != null) mostrarSeries() else mostrarLogin(false)
               }
 
+              override fun onPause() {
+                  super.onPause()
+                  player?.pause()
+              }
+
               @Deprecated("Deprecated in Java")
               override fun onBackPressed() {
                   when {
+                      tela == "player" -> sairDoPlayer()
                       tela == "serie" -> mostrarSeries()
                       tela == "login" && loginVoltar -> mostrarSeries()
                       else -> super.onBackPressed()
@@ -509,6 +528,7 @@ jobs:
 
               private fun mostrarSerie(s: Serie) {
                   tela = "serie"
+                  serieAtual = s
 
                   val coluna = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                   val scroll = ScrollView(this).apply {
@@ -575,7 +595,7 @@ jobs:
                   }
 
                   coluna.addView(
-                      texto("Os episódios abrem no Web Video Caster", 12f, suave, false).apply {
+                      texto("Escolha assistir no app ou transmitir pelo Web Video Caster", 12f, suave, false).apply {
                           gravity = Gravity.CENTER
                           setPadding(0, px(16), 0, px(32))
                       },
@@ -630,7 +650,124 @@ jobs:
                       mostrarLogin(true)
                       return
                   }
-                  abrir(s.episodios[i].second)
+                  mostrarOpcoes(s.episodios[i].first, s.episodios[i].second)
+              }
+
+              // ---------- janela de opções ----------
+
+              private fun mostrarOpcoes(titulo: String, url: String) {
+                  if (!url.startsWith("http")) {
+                      Toast.makeText(this, "Link ainda não configurado", Toast.LENGTH_SHORT).show()
+                      return
+                  }
+
+                  val dialogo = Dialog(this)
+                  dialogo.requestWindowFeature(Window.FEATURE_NO_TITLE)
+
+                  val caixa = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      background = forma(cartao, 24)
+                      setPadding(px(22), px(24), px(22), px(18))
+                  }
+                  caixa.addView(texto(titulo, 20f, Color.WHITE, true), lp(base = 4))
+                  caixa.addView(texto("Como você quer assistir?", 14f, suave, false), lp(base = 18))
+                  caixa.addView(
+                      botao("▶   Assistir aqui", true) {
+                          dialogo.dismiss()
+                          mostrarPlayer(titulo, url)
+                      },
+                      lp(base = 10)
+                  )
+                  caixa.addView(
+                      botao("📺   Transmitir pelo Web Video Caster", false) {
+                          dialogo.dismiss()
+                          abrir(url)
+                      },
+                      lp(base = 6)
+                  )
+                  caixa.addView(
+                      texto("Cancelar", 14f, suave, false).apply {
+                          gravity = Gravity.CENTER
+                          setPadding(0, px(10), 0, px(4))
+                          setOnClickListener { dialogo.dismiss() }
+                      },
+                      lp()
+                  )
+
+                  dialogo.setContentView(caixa)
+                  dialogo.window?.apply {
+                      setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                      setLayout(
+                          (resources.displayMetrics.widthPixels * 0.9).toInt(),
+                          WindowManager.LayoutParams.WRAP_CONTENT
+                      )
+                  }
+                  dialogo.show()
+              }
+
+              // ---------- player dentro do app ----------
+
+              private fun mostrarPlayer(titulo: String, url: String) {
+                  tela = "player"
+                  requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                  window.decorView.systemUiVisibility =
+                      View.SYSTEM_UI_FLAG_FULLSCREEN or
+                          View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                          View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                          View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+
+                  val raiz = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+
+                  val video = VideoView(this).apply { keepScreenOn = true }
+                  player = video
+                  raiz.addView(video, FrameLayout.LayoutParams(cheio, cheio, Gravity.CENTER))
+
+                  val carregando = ProgressBar(this).apply {
+                      indeterminateTintList = ColorStateList.valueOf(vermelho)
+                  }
+                  raiz.addView(carregando, FrameLayout.LayoutParams(px(48), px(48), Gravity.CENTER))
+
+                  val controles = MediaController(this)
+                  controles.setAnchorView(video)
+                  video.setMediaController(controles)
+
+                  video.setOnPreparedListener { mp ->
+                      carregando.visibility = View.GONE
+                      mp.start()
+                  }
+                  video.setOnErrorListener { _, _, _ ->
+                      carregando.visibility = View.GONE
+                      Toast.makeText(
+                          this,
+                          "Não deu para reproduzir aqui. Tente transmitir pelo Web Video Caster.",
+                          Toast.LENGTH_LONG
+                      ).show()
+                      true
+                  }
+                  video.setVideoURI(Uri.parse(url))
+
+                  val voltar = texto("←  $titulo", 14f, Color.WHITE, true).apply {
+                      background = forma(Color.parseColor("#66000000"), 20)
+                      setPadding(px(14), px(8), px(14), px(8))
+                      setOnClickListener { sairDoPlayer() }
+                  }
+                  raiz.addView(
+                      voltar,
+                      FrameLayout.LayoutParams(auto, auto, Gravity.TOP or Gravity.START).apply {
+                          setMargins(px(16), px(16), 0, 0)
+                      }
+                  )
+
+                  setContentView(raiz)
+              }
+
+              private fun sairDoPlayer() {
+                  player?.stopPlayback()
+                  player = null
+                  requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                  window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
+                  val s = serieAtual
+                  if (s != null) mostrarSerie(s) else mostrarSeries()
               }
 
               // ---------- abrir no Web Video Caster ----------
