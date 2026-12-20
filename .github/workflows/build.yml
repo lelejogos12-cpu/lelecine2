@@ -35,7 +35,7 @@ jobs:
                   mavenCentral()
               }
           }
-          rootProject.name = "LeleCine"
+          rootProject.name = "Lelecine"
           include(":app")
           EOF
 
@@ -81,11 +81,12 @@ jobs:
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
               <uses-permission android:name="android.permission.INTERNET" />
               <application
-                  android:label="lelezote67"
-                  android:theme="@android:style/Theme.DeviceDefault.Light">
+                  android:label="Lelecine"
+                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
                   <activity
                       android:name=".MainActivity"
-                      android:exported="true">
+                      android:exported="true"
+                      android:windowSoftInputMode="adjustResize">
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
@@ -95,92 +96,425 @@ jobs:
           </manifest>
           EOF
 
+          mkdir -p app/src/main/res/mipmap-xxxhdpi
+          if curl -fsSL -A "Mozilla/5.0" -o icone.webp "https://http2.mlstatic.com/D_NQ_NP_862323-MLB43806918592_102020-O-placa-de-diretor-de-filme-preta-corta-take-claquete-30cm.webp" && [ -s icone.webp ]; then
+            mv icone.webp app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp
+            sed -i 's|android:label="Lelecine"|android:label="Lelecine" android:icon="@mipmap/ic_launcher"|' app/src/main/AndroidManifest.xml
+          fi
+
           cat > app/src/main/java/com/lelecine/app/MainActivity.kt <<'EOF'
           package com.lelecine.app
 
           import android.app.Activity
           import android.content.ActivityNotFoundException
+          import android.content.Context
           import android.content.Intent
           import android.graphics.BitmapFactory
+          import android.graphics.Color
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
           import android.net.Uri
           import android.os.Bundle
+          import android.text.InputType
           import android.view.Gravity
-          import android.widget.ArrayAdapter
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.EditText
+          import android.widget.FrameLayout
           import android.widget.ImageView
           import android.widget.LinearLayout
-          import android.widget.ListView
+          import android.widget.ScrollView
           import android.widget.TextView
           import android.widget.Toast
           import java.net.URL
+          import java.security.MessageDigest
+          import java.security.SecureRandom
           import kotlin.concurrent.thread
 
           class MainActivity : Activity() {
 
-              private val nomeSerie = "Smallville (temporada 9)"
+              private val nomeSerie = "Smallville (Temporada 9)"
 
-              private val capa =
+              private val capaUrl =
                   "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS0IE7sjf9r8Lo384WDnSWT4-Dx_Heodkbge3GBcjjAoQpTvONyXvyu_fk&s=10"
+
+              private val logoUrl =
+                  "https://http2.mlstatic.com/D_NQ_NP_862323-MLB43806918592_102020-O-placa-de-diretor-de-filme-preta-corta-take-claquete-30cm.webp"
+
+              // Quantos episódios ficam liberados sem login
+              private val episodiosLivres = 3
 
               // >>> COLE OS LINKS AQUI (troque o que está entre aspas depois do "to")
               private val episodios = listOf(
                   "Episódio 19" to "https://cdn.direitonapratica.com/cdns0004/02/16348.mp4?token=v2.tqcvc0.f10dvm.C1zYjamVyNPvJvYlvI6eXq",
-                  "Episódio 2" to "COLE_O_LINK_2",
-                  "Episódio 3" to "COLE_O_LINK_3",
- 
+                  "Episódio 20" to "COLE_O_LINK_2",
+                  "Episódio 21" to "COLE_O_LINK_3",
               )
 
               private val wvcPackage = "com.instantbits.cast.webvideo"
 
+              private val vermelho = Color.parseColor("#E50914")
+              private val fundo = Color.parseColor("#0B0B0F")
+              private val cartao = Color.parseColor("#1A1A22")
+              private val suave = Color.parseColor("#9A9AA8")
+
+              private val cheio = ViewGroup.LayoutParams.MATCH_PARENT
+              private val auto = ViewGroup.LayoutParams.WRAP_CONTENT
+
+              private var usuario: String? = null
+              private var dp = 1f
+
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
-                  val d = resources.displayMetrics.density
+                  dp = resources.displayMetrics.density
+                  window.statusBarColor = fundo
+                  window.navigationBarColor = fundo
+                  usuario = prefs().getString("sessao", null)
+                  if (usuario != null) mostrarHome() else mostrarLogin()
+              }
 
-                  val raiz = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              // ---------- utilidades ----------
 
-                  val imagem = ImageView(this).apply {
-                      adjustViewBounds = true
-                      scaleType = ImageView.ScaleType.CENTER_CROP
-                      layoutParams = LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.MATCH_PARENT, (240 * d).toInt()
-                      )
+              private fun prefs() = getSharedPreferences("lelecine", Context.MODE_PRIVATE)
+
+              private fun px(v: Int) = (v * dp).toInt()
+
+              private fun forma(cor: Int, raio: Int, borda: Int = 0): GradientDrawable =
+                  GradientDrawable().apply {
+                      setColor(cor)
+                      setCornerRadius(px(raio).toFloat())
+                      if (borda != 0) setStroke(px(1), borda)
                   }
 
-                  val titulo = TextView(this).apply {
-                      text = nomeSerie
-                      textSize = 22f
+              private fun lp(
+                  w: Int = cheio, h: Int = auto,
+                  topo: Int = 0, base: Int = 0, esq: Int = 0, dir: Int = 0
+              ) = LinearLayout.LayoutParams(w, h).apply {
+                  setMargins(px(esq), px(topo), px(dir), px(base))
+              }
+
+              private fun texto(t: String, tam: Float, cor: Int, negrito: Boolean) =
+                  TextView(this).apply {
+                      text = t
+                      textSize = tam
+                      setTextColor(cor)
+                      if (negrito) typeface = Typeface.DEFAULT_BOLD
+                  }
+
+              private fun botao(rotulo: String, primario: Boolean, aoClicar: () -> Unit) =
+                  TextView(this).apply {
+                      text = rotulo
+                      textSize = 16f
+                      typeface = Typeface.DEFAULT_BOLD
                       gravity = Gravity.CENTER
-                      setPadding(0, (12 * d).toInt(), 0, (12 * d).toInt())
+                      setTextColor(Color.WHITE)
+                      background = if (primario) forma(vermelho, 12)
+                      else forma(Color.TRANSPARENT, 12, Color.parseColor("#3A3A46"))
+                      setPadding(px(16), px(14), px(16), px(14))
+                      setOnClickListener { aoClicar() }
                   }
 
-                  val lista = ListView(this).apply {
-                      adapter = ArrayAdapter(
-                          this@MainActivity,
-                          android.R.layout.simple_list_item_1,
-                          episodios.map { it.first }
-                      )
-                      setOnItemClickListener { _, _, pos, _ -> abrir(episodios[pos].second) }
+              private fun campo(dica: String, senha: Boolean) =
+                  EditText(this).apply {
+                      hint = dica
+                      setHintTextColor(suave)
+                      setTextColor(Color.WHITE)
+                      textSize = 16f
+                      background = forma(Color.parseColor("#14141B"), 12, Color.parseColor("#2C2C38"))
+                      setPadding(px(16), px(14), px(16), px(14))
+                      inputType = if (senha)
+                          InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                      else
+                          InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                   }
 
-                  raiz.addView(imagem)
-                  raiz.addView(titulo)
-                  raiz.addView(
-                      lista,
-                      LinearLayout.LayoutParams(
-                          LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-                      )
-                  )
-                  setContentView(raiz)
-
+              private fun carregarImagem(url: String, destino: ImageView) {
                   thread {
                       try {
-                          URL(capa).openStream().use { entrada ->
+                          val con = URL(url).openConnection()
+                          con.setRequestProperty("User-Agent", "Mozilla/5.0")
+                          con.connectTimeout = 10000
+                          con.readTimeout = 10000
+                          con.getInputStream().use { entrada ->
                               val bmp = BitmapFactory.decodeStream(entrada)
-                              runOnUiThread { imagem.setImageBitmap(bmp) }
+                              if (bmp != null) runOnUiThread { destino.setImageBitmap(bmp) }
                           }
                       } catch (_: Exception) {
                       }
                   }
               }
+
+              // ---------- contas (guardadas só neste celular) ----------
+
+              private fun hash(senha: String, sal: String): String {
+                  val bytes = MessageDigest.getInstance("SHA-256").digest((sal + senha).toByteArray())
+                  return bytes.joinToString("") { "%02x".format(it) }
+              }
+
+              private fun criarConta(nome: String, senha: String): Boolean {
+                  val chave = "u_" + nome.lowercase()
+                  if (prefs().contains(chave)) return false
+                  val saltBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
+                  val sal = saltBytes.joinToString("") { "%02x".format(it) }
+                  prefs().edit()
+                      .putString(chave, sal + ":" + hash(senha, sal))
+                      .putString("sessao", nome)
+                      .apply()
+                  return true
+              }
+
+              private fun entrar(nome: String, senha: String): Boolean {
+                  val salvo = prefs().getString("u_" + nome.lowercase(), null) ?: return false
+                  val partes = salvo.split(":")
+                  if (partes.size != 2) return false
+                  if (hash(senha, partes[0]) != partes[1]) return false
+                  prefs().edit().putString("sessao", nome).apply()
+                  return true
+              }
+
+              private fun mostrarErro(v: TextView, msg: String) {
+                  v.text = msg
+                  v.visibility = View.VISIBLE
+              }
+
+              // ---------- tela de login ----------
+
+              private fun mostrarLogin() {
+                  var cadastro = false
+
+                  val raiz = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      gravity = Gravity.CENTER_HORIZONTAL
+                      setPadding(px(24), px(48), px(24), px(24))
+                  }
+                  val scroll = ScrollView(this).apply {
+                      isFillViewport = true
+                      background = GradientDrawable(
+                          GradientDrawable.Orientation.TOP_BOTTOM,
+                          intArrayOf(Color.parseColor("#3A060B"), fundo, fundo)
+                      )
+                      addView(raiz)
+                  }
+
+                  val logo = ImageView(this).apply {
+                      scaleType = ImageView.ScaleType.CENTER_CROP
+                      background = forma(Color.WHITE, 24)
+                      clipToOutline = true
+                  }
+                  carregarImagem(logoUrl, logo)
+                  raiz.addView(logo, lp(w = px(96), h = px(96), base = 14))
+
+                  raiz.addView(
+                      texto("LELECINE", 34f, vermelho, true).apply { letterSpacing = 0.18f },
+                      lp(w = auto, base = 4)
+                  )
+                  raiz.addView(texto("Sua série, do seu jeito", 14f, suave, false), lp(w = auto, base = 28))
+
+                  val card = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      background = forma(cartao, 24)
+                      setPadding(px(20), px(22), px(20), px(20))
+                  }
+
+                  val tituloCard = texto("Entrar", 22f, Color.WHITE, true)
+                  val campoNome = campo("Nome", false)
+                  val campoSenha = campo("Senha", true)
+                  val erro = texto("", 13f, Color.parseColor("#FF6B6B"), false).apply {
+                      visibility = View.GONE
+                  }
+
+                  val principal = botao("Entrar", true) {
+                      val nome = campoNome.text.toString().trim()
+                      val senha = campoSenha.text.toString()
+                      when {
+                          nome.length < 3 -> mostrarErro(erro, "O nome precisa ter pelo menos 3 letras")
+                          senha.length < 4 -> mostrarErro(erro, "A senha precisa ter pelo menos 4 caracteres")
+                          cadastro -> if (criarConta(nome, senha)) {
+                              usuario = nome
+                              mostrarHome()
+                          } else {
+                              mostrarErro(erro, "Esse nome já está em uso")
+                          }
+                          else -> if (entrar(nome, senha)) {
+                              usuario = nome
+                              mostrarHome()
+                          } else {
+                              mostrarErro(erro, "Nome ou senha incorretos")
+                          }
+                      }
+                  }
+
+                  val alternar = texto("Não tem conta? Criar conta", 14f, suave, false).apply {
+                      gravity = Gravity.CENTER
+                      setPadding(0, px(8), 0, px(8))
+                      setOnClickListener {
+                          cadastro = !cadastro
+                          erro.visibility = View.GONE
+                          tituloCard.text = if (cadastro) "Criar conta" else "Entrar"
+                          principal.text = if (cadastro) "Criar conta" else "Entrar"
+                          text = if (cadastro) "Já tenho conta. Entrar" else "Não tem conta? Criar conta"
+                      }
+                  }
+
+                  card.addView(tituloCard, lp(base = 16))
+                  card.addView(campoNome, lp(base = 12))
+                  card.addView(campoSenha, lp(base = 8))
+                  card.addView(erro, lp(base = 8))
+                  card.addView(principal, lp(topo = 8, base = 8))
+                  card.addView(alternar, lp())
+                  raiz.addView(card, lp())
+
+                  val convidado = texto("Continuar sem entrar", 15f, Color.WHITE, true).apply {
+                      gravity = Gravity.CENTER
+                      setPadding(0, px(14), 0, px(4))
+                      setOnClickListener { mostrarHome() }
+                  }
+                  raiz.addView(convidado, lp(topo = 18))
+                  raiz.addView(
+                      texto("Episódios 1 a $episodiosLivres liberados sem conta", 12f, suave, false),
+                      lp(w = auto)
+                  )
+
+                  setContentView(scroll)
+              }
+
+              // ---------- tela inicial ----------
+
+              private fun mostrarHome() {
+                  val coluna = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  val scroll = ScrollView(this).apply {
+                      setBackgroundColor(fundo)
+                      addView(coluna)
+                  }
+
+                  val hero = FrameLayout(this)
+
+                  val capa = ImageView(this).apply {
+                      scaleType = ImageView.ScaleType.CENTER_CROP
+                      setBackgroundColor(cartao)
+                  }
+                  carregarImagem(capaUrl, capa)
+                  hero.addView(capa, FrameLayout.LayoutParams(cheio, cheio))
+
+                  val degrade = View(this).apply {
+                      background = GradientDrawable(
+                          GradientDrawable.Orientation.TOP_BOTTOM,
+                          intArrayOf(Color.parseColor("#99000000"), Color.TRANSPARENT, fundo)
+                      )
+                  }
+                  hero.addView(degrade, FrameLayout.LayoutParams(cheio, cheio))
+
+                  val barra = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(px(20), px(40), px(20), 0)
+                  }
+                  val marca = texto("LELECINE", 20f, vermelho, true).apply { letterSpacing = 0.15f }
+                  barra.addView(marca, LinearLayout.LayoutParams(0, auto, 1f))
+
+                  val acao = texto(
+                      if (usuario != null) "Olá, $usuario  •  Sair" else "Entrar",
+                      14f, Color.WHITE, true
+                  ).apply {
+                      background = forma(Color.parseColor("#66000000"), 20)
+                      setPadding(px(14), px(8), px(14), px(8))
+                      setOnClickListener {
+                          if (usuario != null) {
+                              prefs().edit().remove("sessao").apply()
+                              usuario = null
+                          }
+                          mostrarLogin()
+                      }
+                  }
+                  barra.addView(acao, LinearLayout.LayoutParams(auto, auto))
+                  hero.addView(barra, FrameLayout.LayoutParams(cheio, auto, Gravity.TOP))
+
+                  val info = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(px(20), 0, px(20), px(18))
+                  }
+                  info.addView(
+                      texto("ZUEIRA  •  ${episodios.size} EPISÓDIOS", 12f, vermelho, true)
+                          .apply { letterSpacing = 0.12f },
+                      lp(base = 6)
+                  )
+                  info.addView(texto(nomeSerie, 30f, Color.WHITE, true), lp(base = 14))
+                  info.addView(botao("▶   Assistir episódio 1", true) { tocar(0) }, lp())
+                  hero.addView(info, FrameLayout.LayoutParams(cheio, auto, Gravity.BOTTOM))
+
+                  coluna.addView(hero, LinearLayout.LayoutParams(cheio, px(400)))
+
+                  coluna.addView(
+                      texto("Episódios", 20f, Color.WHITE, true).apply {
+                          setPadding(px(20), px(8), px(20), px(12))
+                      },
+                      lp()
+                  )
+
+                  episodios.forEachIndexed { i, ep ->
+                      coluna.addView(cartaoEpisodio(i, ep.first), lp(base = 10, esq = 16, dir = 16))
+                  }
+
+                  coluna.addView(
+                      texto("Os episódios abrem no Web Video Caster", 12f, suave, false).apply {
+                          gravity = Gravity.CENTER
+                          setPadding(0, px(16), 0, px(32))
+                      },
+                      lp()
+                  )
+
+                  setContentView(scroll)
+              }
+
+              private fun cartaoEpisodio(i: Int, titulo: String): View {
+                  val liberado = i < episodiosLivres || usuario != null
+
+                  val linha = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      background = forma(cartao, 16)
+                      setPadding(px(14), px(14), px(14), px(14))
+                      alpha = if (liberado) 1f else 0.55f
+                      setOnClickListener { tocar(i) }
+                  }
+
+                  val numero = texto("${i + 1}", 18f, Color.WHITE, true).apply {
+                      gravity = Gravity.CENTER
+                      background = forma(if (liberado) vermelho else Color.parseColor("#3A3A46"), 12)
+                  }
+                  linha.addView(numero, LinearLayout.LayoutParams(px(46), px(46)))
+
+                  val textos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  textos.addView(texto(titulo, 16f, Color.WHITE, true), lp())
+                  textos.addView(
+                      texto(
+                          if (liberado) "Toque para assistir" else "Entre para liberar",
+                          13f, suave, false
+                      ),
+                      lp(topo = 2)
+                  )
+                  linha.addView(textos, lp(w = 0, esq = 14, dir = 8).apply { weight = 1f })
+
+                  val icone = texto(
+                      if (liberado) "▶" else "🔒", 18f,
+                      if (liberado) vermelho else suave, false
+                  )
+                  linha.addView(icone, LinearLayout.LayoutParams(auto, auto))
+
+                  return linha
+              }
+
+              private fun tocar(i: Int) {
+                  val liberado = i < episodiosLivres || usuario != null
+                  if (!liberado) {
+                      Toast.makeText(this, "Entre ou crie uma conta para assistir", Toast.LENGTH_SHORT).show()
+                      mostrarLogin()
+                      return
+                  }
+                  abrir(episodios[i].second)
+              }
+
+              // ---------- abrir no Web Video Caster ----------
 
               private fun abrir(url: String) {
                   if (!url.startsWith("http")) {
