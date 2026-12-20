@@ -131,9 +131,14 @@ jobs:
           import java.security.SecureRandom
           import kotlin.concurrent.thread
 
-          class MainActivity : Activity() {
+          private class Serie(
+              val nome: String,
+              val genero: String,
+              val capa: String,
+              val episodios: List<Pair<String, String>>
+          )
 
-              private val nomeSerie = "Smallville (Temporada 9)"
+          class MainActivity : Activity() {
 
               private val capaUrl =
                   "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS0IE7sjf9r8Lo384WDnSWT4-Dx_Heodkbge3GBcjjAoQpTvONyXvyu_fk&s=10"
@@ -145,10 +150,15 @@ jobs:
               private val episodiosLivres = 3
 
               // >>> COLE OS LINKS AQUI (troque o que está entre aspas depois do "to")
-              private val episodios = listOf(
-                  "Episódio 19" to "https://cdn.direitonapratica.com/cdns0004/02/16348.mp4?token=v2.tqcvc0.f10dvm.C1zYjamVyNPvJvYlvI6eXq",
-                  "Episódio 20" to "COLE_O_LINK_2",
-                  "Episódio 21" to "COLE_O_LINK_3",
+              private val series = listOf(
+                  Serie(
+                      "Smallville (Temporada 9)", "Temporada 9", capaUrl,
+                      listOf(
+                          "Episódio 19" to "https://cdn.direitonapratica.com/cdns0004/02/16348.mp4?token=v2.tqcvc0.f10dvm.C1zYjamVyNPvJvYlvI6eXq",
+                          "Episódio 20" to "COLE_O_LINK_2",
+                          "Episódio 21" to "COLE_O_LINK_3",
+                      )
+                  )
               )
 
               private val wvcPackage = "com.instantbits.cast.webvideo"
@@ -163,6 +173,8 @@ jobs:
 
               private var usuario: String? = null
               private var dp = 1f
+              private var tela = "login"
+              private var loginVoltar = false
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
@@ -170,7 +182,16 @@ jobs:
                   window.statusBarColor = fundo
                   window.navigationBarColor = fundo
                   usuario = prefs().getString("sessao", null)
-                  if (usuario != null) mostrarHome() else mostrarLogin()
+                  if (usuario != null) mostrarSeries() else mostrarLogin(false)
+              }
+
+              @Deprecated("Deprecated in Java")
+              override fun onBackPressed() {
+                  when {
+                      tela == "serie" -> mostrarSeries()
+                      tela == "login" && loginVoltar -> mostrarSeries()
+                      else -> super.onBackPressed()
+                  }
               }
 
               // ---------- utilidades ----------
@@ -244,6 +265,24 @@ jobs:
                   }
               }
 
+              private fun pilula(): TextView =
+                  texto(
+                      if (usuario != null) "Olá, $usuario  •  Sair" else "Entrar",
+                      14f, Color.WHITE, true
+                  ).apply {
+                      background = forma(Color.parseColor("#33FFFFFF"), 20)
+                      setPadding(px(14), px(8), px(14), px(8))
+                      setOnClickListener {
+                          if (usuario != null) {
+                              prefs().edit().remove("sessao").apply()
+                              usuario = null
+                              mostrarLogin(false)
+                          } else {
+                              mostrarLogin(true)
+                          }
+                      }
+                  }
+
               // ---------- contas (guardadas só neste celular) ----------
 
               private fun hash(senha: String, sal: String): String {
@@ -279,7 +318,9 @@ jobs:
 
               // ---------- tela de login ----------
 
-              private fun mostrarLogin() {
+              private fun mostrarLogin(voltar: Boolean) {
+                  tela = "login"
+                  loginVoltar = voltar
                   var cadastro = false
 
                   val raiz = LinearLayout(this).apply {
@@ -308,7 +349,7 @@ jobs:
                       texto("LELECINE", 34f, vermelho, true).apply { letterSpacing = 0.18f },
                       lp(w = auto, base = 4)
                   )
-                  raiz.addView(texto("Sua série, do seu jeito", 14f, suave, false), lp(w = auto, base = 28))
+                  raiz.addView(texto("Suas séries, do seu jeito", 14f, suave, false), lp(w = auto, base = 28))
 
                   val card = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
@@ -331,13 +372,13 @@ jobs:
                           senha.length < 4 -> mostrarErro(erro, "A senha precisa ter pelo menos 4 caracteres")
                           cadastro -> if (criarConta(nome, senha)) {
                               usuario = nome
-                              mostrarHome()
+                              mostrarSeries()
                           } else {
                               mostrarErro(erro, "Esse nome já está em uso")
                           }
                           else -> if (entrar(nome, senha)) {
                               usuario = nome
-                              mostrarHome()
+                              mostrarSeries()
                           } else {
                               mostrarErro(erro, "Nome ou senha incorretos")
                           }
@@ -367,7 +408,7 @@ jobs:
                   val convidado = texto("Continuar sem entrar", 15f, Color.WHITE, true).apply {
                       gravity = Gravity.CENTER
                       setPadding(0, px(14), 0, px(4))
-                      setOnClickListener { mostrarHome() }
+                      setOnClickListener { mostrarSeries() }
                   }
                   raiz.addView(convidado, lp(topo = 18))
                   raiz.addView(
@@ -378,9 +419,97 @@ jobs:
                   setContentView(scroll)
               }
 
-              // ---------- tela inicial ----------
+              // ---------- tela Séries ----------
 
-              private fun mostrarHome() {
+              private fun mostrarSeries() {
+                  tela = "series"
+
+                  val coluna = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  val scroll = ScrollView(this).apply {
+                      setBackgroundColor(fundo)
+                      addView(coluna)
+                  }
+
+                  val barra = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(px(20), px(44), px(20), px(8))
+                  }
+                  barra.addView(
+                      texto("LELECINE", 20f, vermelho, true).apply { letterSpacing = 0.15f },
+                      LinearLayout.LayoutParams(0, auto, 1f)
+                  )
+                  barra.addView(pilula(), LinearLayout.LayoutParams(auto, auto))
+                  coluna.addView(barra, lp())
+
+                  coluna.addView(
+                      texto("Séries", 34f, Color.WHITE, true).apply {
+                          setPadding(px(20), px(16), px(20), 0)
+                      },
+                      lp()
+                  )
+                  coluna.addView(
+                      texto("Escolha uma série para assistir", 14f, suave, false).apply {
+                          setPadding(px(20), px(4), px(20), px(8))
+                      },
+                      lp()
+                  )
+                  if (usuario == null) {
+                      coluna.addView(
+                          texto("Sem conta: só os episódios 1 a $episodiosLivres ficam liberados", 12f, suave, false).apply {
+                              setPadding(px(20), 0, px(20), px(8))
+                          },
+                          lp()
+                      )
+                  }
+
+                  series.forEach { s ->
+                      coluna.addView(cartaoSerie(s), lp(h = px(220), topo = 12, base = 4, esq = 16, dir = 16))
+                  }
+                  coluna.addView(View(this), lp(h = px(32)))
+
+                  setContentView(scroll)
+              }
+
+              private fun cartaoSerie(s: Serie): View {
+                  val card = FrameLayout(this).apply {
+                      background = forma(cartao, 20)
+                      clipToOutline = true
+                      setOnClickListener { mostrarSerie(s) }
+                  }
+
+                  val capa = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+                  carregarImagem(s.capa, capa)
+                  card.addView(capa, FrameLayout.LayoutParams(cheio, cheio))
+
+                  val degrade = View(this).apply {
+                      background = GradientDrawable(
+                          GradientDrawable.Orientation.TOP_BOTTOM,
+                          intArrayOf(Color.TRANSPARENT, Color.parseColor("#E60B0B0F"))
+                      )
+                  }
+                  card.addView(degrade, FrameLayout.LayoutParams(cheio, cheio))
+
+                  val textos = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(px(18), 0, px(18), px(16))
+                  }
+                  textos.addView(
+                      texto(s.genero.uppercase() + "  •  ${s.episodios.size} EPISÓDIOS", 11f, vermelho, true)
+                          .apply { letterSpacing = 0.12f },
+                      lp(base = 4)
+                  )
+                  textos.addView(texto(s.nome, 22f, Color.WHITE, true), lp())
+                  card.addView(textos, FrameLayout.LayoutParams(cheio, auto, Gravity.BOTTOM))
+
+                  return card
+              }
+
+              // ---------- tela da série (episódios) ----------
+
+              private fun mostrarSerie(s: Serie) {
+                  tela = "serie"
+
                   val coluna = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                   val scroll = ScrollView(this).apply {
                       setBackgroundColor(fundo)
@@ -393,7 +522,7 @@ jobs:
                       scaleType = ImageView.ScaleType.CENTER_CROP
                       setBackgroundColor(cartao)
                   }
-                  carregarImagem(capaUrl, capa)
+                  carregarImagem(s.capa, capa)
                   hero.addView(capa, FrameLayout.LayoutParams(cheio, cheio))
 
                   val degrade = View(this).apply {
@@ -409,24 +538,14 @@ jobs:
                       gravity = Gravity.CENTER_VERTICAL
                       setPadding(px(20), px(40), px(20), 0)
                   }
-                  val marca = texto("LELECINE", 20f, vermelho, true).apply { letterSpacing = 0.15f }
-                  barra.addView(marca, LinearLayout.LayoutParams(0, auto, 1f))
-
-                  val acao = texto(
-                      if (usuario != null) "Olá, $usuario  •  Sair" else "Entrar",
-                      14f, Color.WHITE, true
-                  ).apply {
-                      background = forma(Color.parseColor("#66000000"), 20)
+                  val voltar = texto("←  Séries", 14f, Color.WHITE, true).apply {
+                      background = forma(Color.parseColor("#33FFFFFF"), 20)
                       setPadding(px(14), px(8), px(14), px(8))
-                      setOnClickListener {
-                          if (usuario != null) {
-                              prefs().edit().remove("sessao").apply()
-                              usuario = null
-                          }
-                          mostrarLogin()
-                      }
+                      setOnClickListener { mostrarSeries() }
                   }
-                  barra.addView(acao, LinearLayout.LayoutParams(auto, auto))
+                  barra.addView(voltar, LinearLayout.LayoutParams(auto, auto))
+                  barra.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+                  barra.addView(pilula(), LinearLayout.LayoutParams(auto, auto))
                   hero.addView(barra, FrameLayout.LayoutParams(cheio, auto, Gravity.TOP))
 
                   val info = LinearLayout(this).apply {
@@ -434,12 +553,12 @@ jobs:
                       setPadding(px(20), 0, px(20), px(18))
                   }
                   info.addView(
-                      texto("ZUEIRA  •  ${episodios.size} EPISÓDIOS", 12f, vermelho, true)
+                      texto(s.genero.uppercase() + "  •  ${s.episodios.size} EPISÓDIOS", 12f, vermelho, true)
                           .apply { letterSpacing = 0.12f },
                       lp(base = 6)
                   )
-                  info.addView(texto(nomeSerie, 30f, Color.WHITE, true), lp(base = 14))
-                  info.addView(botao("▶   Assistir episódio 1", true) { tocar(0) }, lp())
+                  info.addView(texto(s.nome, 30f, Color.WHITE, true), lp(base = 14))
+                  info.addView(botao("▶   Assistir episódio 1", true) { tocar(s, 0) }, lp())
                   hero.addView(info, FrameLayout.LayoutParams(cheio, auto, Gravity.BOTTOM))
 
                   coluna.addView(hero, LinearLayout.LayoutParams(cheio, px(400)))
@@ -451,8 +570,8 @@ jobs:
                       lp()
                   )
 
-                  episodios.forEachIndexed { i, ep ->
-                      coluna.addView(cartaoEpisodio(i, ep.first), lp(base = 10, esq = 16, dir = 16))
+                  s.episodios.forEachIndexed { i, ep ->
+                      coluna.addView(cartaoEpisodio(s, i, ep.first), lp(base = 10, esq = 16, dir = 16))
                   }
 
                   coluna.addView(
@@ -466,7 +585,7 @@ jobs:
                   setContentView(scroll)
               }
 
-              private fun cartaoEpisodio(i: Int, titulo: String): View {
+              private fun cartaoEpisodio(s: Serie, i: Int, titulo: String): View {
                   val liberado = i < episodiosLivres || usuario != null
 
                   val linha = LinearLayout(this).apply {
@@ -475,7 +594,7 @@ jobs:
                       background = forma(cartao, 16)
                       setPadding(px(14), px(14), px(14), px(14))
                       alpha = if (liberado) 1f else 0.55f
-                      setOnClickListener { tocar(i) }
+                      setOnClickListener { tocar(s, i) }
                   }
 
                   val numero = texto("${i + 1}", 18f, Color.WHITE, true).apply {
@@ -504,14 +623,14 @@ jobs:
                   return linha
               }
 
-              private fun tocar(i: Int) {
+              private fun tocar(s: Serie, i: Int) {
                   val liberado = i < episodiosLivres || usuario != null
                   if (!liberado) {
                       Toast.makeText(this, "Entre ou crie uma conta para assistir", Toast.LENGTH_SHORT).show()
-                      mostrarLogin()
+                      mostrarLogin(true)
                       return
                   }
-                  abrir(episodios[i].second)
+                  abrir(s.episodios[i].second)
               }
 
               // ---------- abrir no Web Video Caster ----------
