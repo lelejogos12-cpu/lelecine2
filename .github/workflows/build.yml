@@ -1,808 +1,225 @@
-name: Build APK
-
+name: Publicar Forca
 on:
   push:
     branches: [main]
   workflow_dispatch:
-
+permissions:
+  contents: read
+  pages: write
+  id-token: write
 jobs:
-  build:
+  deploy:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
     steps:
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.7
-      - name: Criar projeto
+      - name: Criar o jogo
         run: |
-          mkdir -p /tmp/lelecine/app/src/main/java/com/lelecine/app
-          cd /tmp/lelecine
+          mkdir site
+          cat > site/index.html <<'FIM'
+          <!DOCTYPE html>
+          <html lang="pt-BR"><head><meta charset="UTF-8">
+          <meta name="viewport" content="width=device-width,initial-scale=1">
+          <meta name="theme-color" content="#1f4a3d">
+          <title>Forca Online</title>
+          <link href="https://fonts.googleapis.com/css2?family=Gochi+Hand&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+          <style>
+          *{box-sizing:border-box;margin:0;padding:0}
+          body{font-family:Nunito,sans-serif;background:#8a5a32;color:#f4f7ef;min-height:100vh;padding:8px}
+          main{max-width:460px;margin:auto;min-height:calc(100vh - 16px);background:#1f4a3d;border-radius:14px;padding:18px;text-align:center;box-shadow:inset 0 0 50px #0007}
+          h1{font:56px 'Gochi Hand',cursive;transform:rotate(-2deg)}
+          h2{font:30px 'Gochi Hand',cursive;margin:10px 0}
+          input,button{font:800 17px Nunito,sans-serif;border-radius:10px;padding:13px;margin:6px 0;width:100%}
+          input{background:transparent;border:2px dashed #cfe0d6;color:#fff;text-align:center}
+          button{border:0;background:#ffd95a;color:#23301f;cursor:pointer}
+          button.alt{background:transparent;border:2px solid #f4f7ef;color:#f4f7ef}
+          button:disabled{opacity:.3}
+          .p{display:flex;justify-content:space-between;padding:7px 10px;border-bottom:1px dashed #fff4}
+          .vez{color:#ffd95a;font-weight:800}
+          .code{font:52px 'Gochi Hand',cursive;letter-spacing:8px;color:#ffd95a}
+          .word{font:40px 'Gochi Hand',cursive;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;margin:12px 0}
+          .word b{min-width:26px;border-bottom:4px solid #f4f7ef;font-weight:400}
+          .word b.sp{border:0}
+          .keys{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+          .keys button{padding:11px 0;margin:0}
+          svg{width:170px;height:190px;stroke:#f4f7ef;stroke-width:5;fill:none;stroke-linecap:round}
+          #aviso{min-height:22px;color:#ffb4a8;margin-top:8px}
+          </style></head><body><main>
+          <div id="app"></div><p id="aviso"></p>
+          </main>
+          <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+          <script>
+          const $=id=>document.getElementById(id);
+          const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+          const norm=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
+          const PRE='forca6767-';
+          let peer,host=false,conns={},conn,S,V,me,nome='',code='';
+          const aviso=t=>$('aviso').textContent=t;
 
-          cat > settings.gradle.kts <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
+          function menu(){
+            const c=new URLSearchParams(location.search).get('sala')||'';
+            $('app').innerHTML=`<h1>Forca</h1><svg viewBox="0 0 170 190"><path d="M20 180H110M45 180V15H120V40"/><circle cx="120" cy="58" r="18"/><path d="M120 76V125M120 90L98 108M120 90L142 108M120 125L102 155M120 125L138 155"/></svg>
+            <input id="nome" maxlength="14" placeholder="Seu nome">
+            <button onclick="criar()">Criar sala</button>
+            <h2>ou entre numa sala</h2>
+            <input id="cod" maxlength="4" placeholder="Código" value="${esc(c)}">
+            <button class="alt" onclick="entrar()">Entrar na sala</button>`;
           }
-          dependencyResolutionManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-              }
+          function pegaNome(){
+            nome=$('nome').value.trim();
+            if(!nome)aviso('Digite seu nome primeiro.');
+            return nome;
           }
-          rootProject.name = "Lelecine"
-          include(":app")
-          EOF
-
-          cat > build.gradle.kts <<'EOF'
-          plugins {
-              id("com.android.application") version "8.5.2" apply false
-              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          function criar(){
+            if(!pegaNome())return;
+            aviso('Criando sala...');
+            code=Array.from({length:4},()=>'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[Math.random()*31|0]).join('');
+            host=true;me='H';
+            peer=new Peer(PRE+code);
+            peer.on('open',()=>{
+              if(S)return;
+              S={phase:'lobby',players:[{id:'H',name:nome,score:0}],used:[],errors:0,si:0,msg:''};
+              aviso('');envia();
+            });
+            peer.on('connection',c=>{
+              c.on('data',d=>{
+                if(!d)return;
+                if(d.t==='join'){
+                  if(conns[c.peer])return;
+                  if(S.players.length>=4){c.send({t:'cheia'});return;}
+                  conns[c.peer]=c;
+                  S.players.push({id:c.peer,name:String(d.name).slice(0,14),score:0});
+                  envia();
+                }else if(conns[c.peer])acao(c.peer,d);
+              });
+              c.on('close',()=>sai(c.peer));
+            });
+            peer.on('disconnected',()=>peer.reconnect());
+            peer.on('error',e=>aviso('Falha na conexão: '+e.type));
           }
-          EOF
-
-          cat > gradle.properties <<'EOF'
-          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
-          android.useAndroidX=false
-          EOF
-
-          cat > app/build.gradle.kts <<'EOF'
-          plugins {
-              id("com.android.application")
-              id("org.jetbrains.kotlin.android")
+          function entrar(){
+            if(!pegaNome())return;
+            code=$('cod').value.trim().toUpperCase();
+            if(code.length!==4)return aviso('O código tem 4 caracteres.');
+            aviso('Entrando...');
+            if(peer)peer.destroy();
+            peer=new Peer();
+            peer.on('open',id=>{
+              me=id;
+              conn=peer.connect(PRE+code,{reliable:true});
+              conn.on('open',()=>conn.send({t:'join',name:nome}));
+              conn.on('data',d=>{
+                if(d.t==='cheia')return aviso('Sala cheia (máximo 4).');
+                V=d.v;aviso('');tela();
+              });
+              conn.on('close',()=>{menu();aviso('A sala foi fechada.');});
+            });
+            peer.on('error',()=>aviso('Não achei essa sala. Confira o código.'));
           }
-          android {
-              namespace = "com.lelecine.app"
-              compileSdk = 34
-              defaultConfig {
-                  applicationId = "com.lelecine.app"
-                  minSdk = 24
-                  targetSdk = 34
-                  versionCode = 1
-                  versionName = "1.0"
-              }
-              compileOptions {
-                  sourceCompatibility = JavaVersion.VERSION_17
-                  targetCompatibility = JavaVersion.VERSION_17
-              }
-              kotlinOptions {
-                  jvmTarget = "17"
-              }
+
+          const prox=id=>{
+            let i=S.players.findIndex(p=>p.id===id);
+            do{i=(i+1)%S.players.length}while(S.players[i].id===S.setter);
+            return S.players[i].id;
+          };
+          const nomeDe=id=>(S.players.find(p=>p.id===id)||{}).name;
+          function rodada(){
+            S.si=(S.si+1)%S.players.length;
+            Object.assign(S,{phase:'word',setter:S.players[S.si].id,word:'',used:[],errors:0,msg:''});
+            S.turn=prox(S.setter);
           }
-          EOF
-
-          cat > app/src/main/AndroidManifest.xml <<'EOF'
-          <?xml version="1.0" encoding="utf-8"?>
-          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <uses-permission android:name="android.permission.INTERNET" />
-              <application
-                  android:label="Lelecine"
-                  android:usesCleartextTraffic="true"
-                  android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
-                  <activity
-                      android:name=".MainActivity"
-                      android:exported="true"
-                      android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize"
-                      android:windowSoftInputMode="adjustResize">
-                      <intent-filter>
-                          <action android:name="android.intent.action.MAIN" />
-                          <category android:name="android.intent.category.LAUNCHER" />
-                      </intent-filter>
-                  </activity>
-              </application>
-          </manifest>
-          EOF
-
-          mkdir -p app/src/main/res/mipmap-xxxhdpi
-          if curl -fsSL -A "Mozilla/5.0" -o icone.webp "https://http2.mlstatic.com/D_NQ_NP_862323-MLB43806918592_102020-O-placa-de-diretor-de-filme-preta-corta-take-claquete-30cm.webp" && [ -s icone.webp ]; then
-            mv icone.webp app/src/main/res/mipmap-xxxhdpi/ic_launcher.webp
-            sed -i 's|android:label="Lelecine"|android:label="Lelecine" android:icon="@mipmap/ic_launcher"|' app/src/main/AndroidManifest.xml
-          fi
-
-          cat > app/src/main/java/com/lelecine/app/MainActivity.kt <<'EOF'
-          package com.lelecine.app
-
-          import android.app.Activity
-          import android.app.Dialog
-          import android.content.ActivityNotFoundException
-          import android.content.Context
-          import android.content.Intent
-          import android.content.pm.ActivityInfo
-          import android.content.res.ColorStateList
-          import android.graphics.BitmapFactory
-          import android.graphics.Color
-          import android.graphics.Typeface
-          import android.graphics.drawable.ColorDrawable
-          import android.graphics.drawable.GradientDrawable
-          import android.net.Uri
-          import android.os.Bundle
-          import android.text.InputType
-          import android.view.Gravity
-          import android.view.View
-          import android.view.ViewGroup
-          import android.view.Window
-          import android.view.WindowManager
-          import android.widget.EditText
-          import android.widget.FrameLayout
-          import android.widget.ImageView
-          import android.widget.LinearLayout
-          import android.widget.MediaController
-          import android.widget.ProgressBar
-          import android.widget.ScrollView
-          import android.widget.TextView
-          import android.widget.Toast
-          import android.widget.VideoView
-          import java.net.URL
-          import java.security.MessageDigest
-          import java.security.SecureRandom
-          import kotlin.concurrent.thread
-
-          private class Serie(
-              val nome: String,
-              val genero: String,
-              val capa: String,
-              val episodios: List<Pair<String, String>>
-          )
-
-          class MainActivity : Activity() {
-
-              private val capaUrl =
-                  "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS0IE7sjf9r8Lo384WDnSWT4-Dx_Heodkbge3GBcjjAoQpTvONyXvyu_fk&s=10"
-
-              private val logoUrl =
-                  "https://http2.mlstatic.com/D_NQ_NP_862323-MLB43806918592_102020-O-placa-de-diretor-de-filme-preta-corta-take-claquete-30cm.webp"
-
-              // Quantos episódios ficam liberados sem login
-              private val episodiosLivres = 3
-
-              // >>> COLE OS LINKS AQUI (troque o que está entre aspas depois do "to")
-              private val series = listOf(
-                  Serie(
-                      "Smallville (Temporada 9)", "Temporada 9", capaUrl,
-                      listOf(
-                          "Episódio 19" to "https://cdn.direitonapratica.com/cdns0004/02/16348.mp4?token=v2.tqcvc0.f10dvm.C1zYjamVyNPvJvYlvI6eXq",
-                          "Episódio 20" to "COLE_O_LINK_2",
-                          "Episódio 21" to "COLE_O_LINK_3"
-                      )
-                  )
-              )
-
-              private val wvcPackage = "com.instantbits.cast.webvideo"
-
-              private val vermelho = Color.parseColor("#E50914")
-              private val fundo = Color.parseColor("#0B0B0F")
-              private val cartao = Color.parseColor("#1A1A22")
-              private val suave = Color.parseColor("#9A9AA8")
-
-              private val cheio = ViewGroup.LayoutParams.MATCH_PARENT
-              private val auto = ViewGroup.LayoutParams.WRAP_CONTENT
-
-              private var usuario: String? = null
-              private var dp = 1f
-              private var tela = "login"
-              private var loginVoltar = false
-              private var serieAtual: Serie? = null
-              private var player: VideoView? = null
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  dp = resources.displayMetrics.density
-                  window.statusBarColor = fundo
-                  window.navigationBarColor = fundo
-                  usuario = prefs().getString("sessao", null)
-                  if (usuario != null) mostrarSeries() else mostrarLogin(false)
-              }
-
-              override fun onPause() {
-                  super.onPause()
-                  player?.pause()
-              }
-
-              @Deprecated("Deprecated in Java")
-              override fun onBackPressed() {
-                  when {
-                      tela == "player" -> sairDoPlayer()
-                      tela == "serie" -> mostrarSeries()
-                      tela == "login" && loginVoltar -> mostrarSeries()
-                      else -> super.onBackPressed()
-                  }
-              }
-
-              // ---------- utilidades ----------
-
-              private fun prefs() = getSharedPreferences("lelecine", Context.MODE_PRIVATE)
-
-              private fun px(v: Int) = (v * dp).toInt()
-
-              private fun forma(cor: Int, raio: Int, borda: Int = 0): GradientDrawable =
-                  GradientDrawable().apply {
-                      setColor(cor)
-                      setCornerRadius(px(raio).toFloat())
-                      if (borda != 0) setStroke(px(1), borda)
-                  }
-
-              private fun lp(
-                  w: Int = cheio, h: Int = auto,
-                  topo: Int = 0, base: Int = 0, esq: Int = 0, dir: Int = 0
-              ) = LinearLayout.LayoutParams(w, h).apply {
-                  setMargins(px(esq), px(topo), px(dir), px(base))
-              }
-
-              private fun texto(t: String, tam: Float, cor: Int, negrito: Boolean) =
-                  TextView(this).apply {
-                      text = t
-                      textSize = tam
-                      setTextColor(cor)
-                      if (negrito) typeface = Typeface.DEFAULT_BOLD
-                  }
-
-              private fun botao(rotulo: String, primario: Boolean, aoClicar: () -> Unit) =
-                  TextView(this).apply {
-                      text = rotulo
-                      textSize = 16f
-                      typeface = Typeface.DEFAULT_BOLD
-                      gravity = Gravity.CENTER
-                      setTextColor(Color.WHITE)
-                      background = if (primario) forma(vermelho, 12)
-                      else forma(Color.TRANSPARENT, 12, Color.parseColor("#3A3A46"))
-                      setPadding(px(16), px(14), px(16), px(14))
-                      setOnClickListener { aoClicar() }
-                  }
-
-              private fun campo(dica: String, senha: Boolean) =
-                  EditText(this).apply {
-                      hint = dica
-                      setHintTextColor(suave)
-                      setTextColor(Color.WHITE)
-                      textSize = 16f
-                      background = forma(Color.parseColor("#14141B"), 12, Color.parseColor("#2C2C38"))
-                      setPadding(px(16), px(14), px(16), px(14))
-                      inputType = if (senha)
-                          InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                      else
-                          InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-                  }
-
-              private fun carregarImagem(url: String, destino: ImageView) {
-                  thread {
-                      try {
-                          val con = URL(url).openConnection()
-                          con.setRequestProperty("User-Agent", "Mozilla/5.0")
-                          con.connectTimeout = 10000
-                          con.readTimeout = 10000
-                          con.getInputStream().use { entrada ->
-                              val bmp = BitmapFactory.decodeStream(entrada)
-                              if (bmp != null) runOnUiThread { destino.setImageBitmap(bmp) }
-                          }
-                      } catch (_: Exception) {
-                      }
-                  }
-              }
-
-              private fun pilula(): TextView =
-                  texto(
-                      if (usuario != null) "Olá, $usuario  •  Sair" else "Entrar",
-                      14f, Color.WHITE, true
-                  ).apply {
-                      background = forma(Color.parseColor("#33FFFFFF"), 20)
-                      setPadding(px(14), px(8), px(14), px(8))
-                      setOnClickListener {
-                          if (usuario != null) {
-                              prefs().edit().remove("sessao").apply()
-                              usuario = null
-                              mostrarLogin(false)
-                          } else {
-                              mostrarLogin(true)
-                          }
-                      }
-                  }
-
-              // ---------- contas (guardadas só neste celular) ----------
-
-              private fun hash(senha: String, sal: String): String {
-                  val bytes = MessageDigest.getInstance("SHA-256").digest((sal + senha).toByteArray())
-                  return bytes.joinToString("") { "%02x".format(it) }
-              }
-
-              private fun criarConta(nome: String, senha: String): Boolean {
-                  val chave = "u_" + nome.lowercase()
-                  if (prefs().contains(chave)) return false
-                  val saltBytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
-                  val sal = saltBytes.joinToString("") { "%02x".format(it) }
-                  prefs().edit()
-                      .putString(chave, sal + ":" + hash(senha, sal))
-                      .putString("sessao", nome)
-                      .apply()
-                  return true
-              }
-
-              private fun entrar(nome: String, senha: String): Boolean {
-                  val salvo = prefs().getString("u_" + nome.lowercase(), null) ?: return false
-                  val partes = salvo.split(":")
-                  if (partes.size != 2) return false
-                  if (hash(senha, partes[0]) != partes[1]) return false
-                  prefs().edit().putString("sessao", nome).apply()
-                  return true
-              }
-
-              private fun mostrarErro(v: TextView, msg: String) {
-                  v.text = msg
-                  v.visibility = View.VISIBLE
-              }
-
-              // ---------- tela de login ----------
-
-              private fun mostrarLogin(voltar: Boolean) {
-                  tela = "login"
-                  loginVoltar = voltar
-                  var cadastro = false
-
-                  val raiz = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      gravity = Gravity.CENTER_HORIZONTAL
-                      setPadding(px(24), px(48), px(24), px(24))
-                  }
-                  val scroll = ScrollView(this).apply {
-                      isFillViewport = true
-                      background = GradientDrawable(
-                          GradientDrawable.Orientation.TOP_BOTTOM,
-                          intArrayOf(Color.parseColor("#3A060B"), fundo, fundo)
-                      )
-                      addView(raiz)
-                  }
-
-                  val logo = ImageView(this).apply {
-                      scaleType = ImageView.ScaleType.CENTER_CROP
-                      background = forma(Color.WHITE, 24)
-                      clipToOutline = true
-                  }
-                  carregarImagem(logoUrl, logo)
-                  raiz.addView(logo, lp(w = px(96), h = px(96), base = 14))
-
-                  raiz.addView(
-                      texto("LELECINE", 34f, vermelho, true).apply { letterSpacing = 0.18f },
-                      lp(w = auto, base = 4)
-                  )
-                  raiz.addView(texto("Suas séries, do seu jeito", 14f, suave, false), lp(w = auto, base = 28))
-
-                  val card = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      background = forma(cartao, 24)
-                      setPadding(px(20), px(22), px(20), px(20))
-                  }
-
-                  val tituloCard = texto("Entrar", 22f, Color.WHITE, true)
-                  val campoNome = campo("Nome", false)
-                  val campoSenha = campo("Senha", true)
-                  val erro = texto("", 13f, Color.parseColor("#FF6B6B"), false).apply {
-                      visibility = View.GONE
-                  }
-
-                  val principal = botao("Entrar", true) {
-                      val nome = campoNome.text.toString().trim()
-                      val senha = campoSenha.text.toString()
-                      when {
-                          nome.length < 3 -> mostrarErro(erro, "O nome precisa ter pelo menos 3 letras")
-                          senha.length < 4 -> mostrarErro(erro, "A senha precisa ter pelo menos 4 caracteres")
-                          cadastro -> if (criarConta(nome, senha)) {
-                              usuario = nome
-                              mostrarSeries()
-                          } else {
-                              mostrarErro(erro, "Esse nome já está em uso")
-                          }
-                          else -> if (entrar(nome, senha)) {
-                              usuario = nome
-                              mostrarSeries()
-                          } else {
-                              mostrarErro(erro, "Nome ou senha incorretos")
-                          }
-                      }
-                  }
-
-                  val alternar = texto("Não tem conta? Criar conta", 14f, suave, false).apply {
-                      gravity = Gravity.CENTER
-                      setPadding(0, px(8), 0, px(8))
-                      setOnClickListener {
-                          cadastro = !cadastro
-                          erro.visibility = View.GONE
-                          tituloCard.text = if (cadastro) "Criar conta" else "Entrar"
-                          principal.text = if (cadastro) "Criar conta" else "Entrar"
-                          text = if (cadastro) "Já tenho conta. Entrar" else "Não tem conta? Criar conta"
-                      }
-                  }
-
-                  card.addView(tituloCard, lp(base = 16))
-                  card.addView(campoNome, lp(base = 12))
-                  card.addView(campoSenha, lp(base = 8))
-                  card.addView(erro, lp(base = 8))
-                  card.addView(principal, lp(topo = 8, base = 8))
-                  card.addView(alternar, lp())
-                  raiz.addView(card, lp())
-
-                  val convidado = texto("Continuar sem entrar", 15f, Color.WHITE, true).apply {
-                      gravity = Gravity.CENTER
-                      setPadding(0, px(14), 0, px(4))
-                      setOnClickListener { mostrarSeries() }
-                  }
-                  raiz.addView(convidado, lp(topo = 18))
-                  raiz.addView(
-                      texto("Episódios 1 a $episodiosLivres liberados sem conta", 12f, suave, false),
-                      lp(w = auto)
-                  )
-
-                  setContentView(scroll)
-              }
-
-              // ---------- tela Séries ----------
-
-              private fun mostrarSeries() {
-                  tela = "series"
-
-                  val coluna = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                  val scroll = ScrollView(this).apply {
-                      setBackgroundColor(fundo)
-                      addView(coluna)
-                  }
-
-                  val barra = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                      setPadding(px(20), px(44), px(20), px(8))
-                  }
-                  barra.addView(
-                      texto("LELECINE", 20f, vermelho, true).apply { letterSpacing = 0.15f },
-                      LinearLayout.LayoutParams(0, auto, 1f)
-                  )
-                  barra.addView(pilula(), LinearLayout.LayoutParams(auto, auto))
-                  coluna.addView(barra, lp())
-
-                  coluna.addView(
-                      texto("Séries", 34f, Color.WHITE, true).apply {
-                          setPadding(px(20), px(16), px(20), 0)
-                      },
-                      lp()
-                  )
-                  coluna.addView(
-                      texto("Escolha uma série para assistir", 14f, suave, false).apply {
-                          setPadding(px(20), px(4), px(20), px(8))
-                      },
-                      lp()
-                  )
-                  if (usuario == null) {
-                      coluna.addView(
-                          texto("Sem conta: só os episódios 1 a $episodiosLivres ficam liberados", 12f, suave, false).apply {
-                              setPadding(px(20), 0, px(20), px(8))
-                          },
-                          lp()
-                      )
-                  }
-
-                  series.forEach { s ->
-                      coluna.addView(cartaoSerie(s), lp(h = px(220), topo = 12, base = 4, esq = 16, dir = 16))
-                  }
-                  coluna.addView(View(this), lp(h = px(32)))
-
-                  setContentView(scroll)
-              }
-
-              private fun cartaoSerie(s: Serie): View {
-                  val card = FrameLayout(this).apply {
-                      background = forma(cartao, 20)
-                      clipToOutline = true
-                      setOnClickListener { mostrarSerie(s) }
-                  }
-
-                  val capa = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-                  carregarImagem(s.capa, capa)
-                  card.addView(capa, FrameLayout.LayoutParams(cheio, cheio))
-
-                  val degrade = View(this).apply {
-                      background = GradientDrawable(
-                          GradientDrawable.Orientation.TOP_BOTTOM,
-                          intArrayOf(Color.TRANSPARENT, Color.parseColor("#E60B0B0F"))
-                      )
-                  }
-                  card.addView(degrade, FrameLayout.LayoutParams(cheio, cheio))
-
-                  val textos = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(px(18), 0, px(18), px(16))
-                  }
-                  textos.addView(
-                      texto(s.genero.uppercase() + "  •  ${s.episodios.size} EPISÓDIOS", 11f, vermelho, true)
-                          .apply { letterSpacing = 0.12f },
-                      lp(base = 4)
-                  )
-                  textos.addView(texto(s.nome, 22f, Color.WHITE, true), lp())
-                  card.addView(textos, FrameLayout.LayoutParams(cheio, auto, Gravity.BOTTOM))
-
-                  return card
-              }
-
-              // ---------- tela da série (episódios) ----------
-
-              private fun mostrarSerie(s: Serie) {
-                  tela = "serie"
-                  serieAtual = s
-
-                  val coluna = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                  val scroll = ScrollView(this).apply {
-                      setBackgroundColor(fundo)
-                      addView(coluna)
-                  }
-
-                  val hero = FrameLayout(this)
-
-                  val capa = ImageView(this).apply {
-                      scaleType = ImageView.ScaleType.CENTER_CROP
-                      setBackgroundColor(cartao)
-                  }
-                  carregarImagem(s.capa, capa)
-                  hero.addView(capa, FrameLayout.LayoutParams(cheio, cheio))
-
-                  val degrade = View(this).apply {
-                      background = GradientDrawable(
-                          GradientDrawable.Orientation.TOP_BOTTOM,
-                          intArrayOf(Color.parseColor("#99000000"), Color.TRANSPARENT, fundo)
-                      )
-                  }
-                  hero.addView(degrade, FrameLayout.LayoutParams(cheio, cheio))
-
-                  val barra = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                      setPadding(px(20), px(40), px(20), 0)
-                  }
-                  val voltar = texto("←  Séries", 14f, Color.WHITE, true).apply {
-                      background = forma(Color.parseColor("#33FFFFFF"), 20)
-                      setPadding(px(14), px(8), px(14), px(8))
-                      setOnClickListener { mostrarSeries() }
-                  }
-                  barra.addView(voltar, LinearLayout.LayoutParams(auto, auto))
-                  barra.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-                  barra.addView(pilula(), LinearLayout.LayoutParams(auto, auto))
-                  hero.addView(barra, FrameLayout.LayoutParams(cheio, auto, Gravity.TOP))
-
-                  val info = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(px(20), 0, px(20), px(18))
-                  }
-                  info.addView(
-                      texto(s.genero.uppercase() + "  •  ${s.episodios.size} EPISÓDIOS", 12f, vermelho, true)
-                          .apply { letterSpacing = 0.12f },
-                      lp(base = 6)
-                  )
-                  info.addView(texto(s.nome, 30f, Color.WHITE, true), lp(base = 14))
-                  info.addView(botao("▶   Assistir episódio 1", true) { tocar(s, 0) }, lp())
-                  hero.addView(info, FrameLayout.LayoutParams(cheio, auto, Gravity.BOTTOM))
-
-                  coluna.addView(hero, LinearLayout.LayoutParams(cheio, px(400)))
-
-                  coluna.addView(
-                      texto("Episódios", 20f, Color.WHITE, true).apply {
-                          setPadding(px(20), px(8), px(20), px(12))
-                      },
-                      lp()
-                  )
-
-                  s.episodios.forEachIndexed { i, ep ->
-                      coluna.addView(cartaoEpisodio(s, i, ep.first), lp(base = 10, esq = 16, dir = 16))
-                  }
-
-                  coluna.addView(
-                      texto("Escolha assistir no app ou transmitir pelo Web Video Caster", 12f, suave, false).apply {
-                          gravity = Gravity.CENTER
-                          setPadding(0, px(16), 0, px(32))
-                      },
-                      lp()
-                  )
-
-                  setContentView(scroll)
-              }
-
-              private fun cartaoEpisodio(s: Serie, i: Int, titulo: String): View {
-                  val liberado = i < episodiosLivres || usuario != null
-
-                  val linha = LinearLayout(this).apply {
-                      orientation = LinearLayout.HORIZONTAL
-                      gravity = Gravity.CENTER_VERTICAL
-                      background = forma(cartao, 16)
-                      setPadding(px(14), px(14), px(14), px(14))
-                      alpha = if (liberado) 1f else 0.55f
-                      setOnClickListener { tocar(s, i) }
-                  }
-
-                  val numero = texto("${i + 1}", 18f, Color.WHITE, true).apply {
-                      gravity = Gravity.CENTER
-                      background = forma(if (liberado) vermelho else Color.parseColor("#3A3A46"), 12)
-                  }
-                  linha.addView(numero, LinearLayout.LayoutParams(px(46), px(46)))
-
-                  val textos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                  textos.addView(texto(titulo, 16f, Color.WHITE, true), lp())
-                  textos.addView(
-                      texto(
-                          if (liberado) "Toque para assistir" else "Entre para liberar",
-                          13f, suave, false
-                      ),
-                      lp(topo = 2)
-                  )
-                  linha.addView(textos, lp(w = 0, esq = 14, dir = 8).apply { weight = 1f })
-
-                  val icone = texto(
-                      if (liberado) "▶" else "🔒", 18f,
-                      if (liberado) vermelho else suave, false
-                  )
-                  linha.addView(icone, LinearLayout.LayoutParams(auto, auto))
-
-                  return linha
-              }
-
-              private fun tocar(s: Serie, i: Int) {
-                  val liberado = i < episodiosLivres || usuario != null
-                  if (!liberado) {
-                      Toast.makeText(this, "Entre ou crie uma conta para assistir", Toast.LENGTH_SHORT).show()
-                      mostrarLogin(true)
-                      return
-                  }
-                  mostrarOpcoes(s.episodios[i].first, s.episodios[i].second)
-              }
-
-              // ---------- janela de opções ----------
-
-              private fun mostrarOpcoes(titulo: String, url: String) {
-                  if (!url.startsWith("http")) {
-                      Toast.makeText(this, "Link ainda não configurado", Toast.LENGTH_SHORT).show()
-                      return
-                  }
-
-                  val dialogo = Dialog(this)
-                  dialogo.requestWindowFeature(Window.FEATURE_NO_TITLE)
-
-                  val caixa = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      background = forma(cartao, 24)
-                      setPadding(px(22), px(24), px(22), px(18))
-                  }
-                  caixa.addView(texto(titulo, 20f, Color.WHITE, true), lp(base = 4))
-                  caixa.addView(texto("Como você quer assistir?", 14f, suave, false), lp(base = 18))
-                  caixa.addView(
-                      botao("▶   Assistir aqui", true) {
-                          dialogo.dismiss()
-                          mostrarPlayer(titulo, url)
-                      },
-                      lp(base = 10)
-                  )
-                  caixa.addView(
-                      botao("📺   Transmitir pelo Web Video Caster", false) {
-                          dialogo.dismiss()
-                          abrir(url)
-                      },
-                      lp(base = 6)
-                  )
-                  caixa.addView(
-                      texto("Cancelar", 14f, suave, false).apply {
-                          gravity = Gravity.CENTER
-                          setPadding(0, px(10), 0, px(4))
-                          setOnClickListener { dialogo.dismiss() }
-                      },
-                      lp()
-                  )
-
-                  dialogo.setContentView(caixa)
-                  dialogo.window?.apply {
-                      setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-                      setLayout(
-                          (resources.displayMetrics.widthPixels * 0.9).toInt(),
-                          WindowManager.LayoutParams.WRAP_CONTENT
-                      )
-                  }
-                  dialogo.show()
-              }
-
-              // ---------- player dentro do app ----------
-
-              private fun mostrarPlayer(titulo: String, url: String) {
-                  tela = "player"
-                  requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                  window.decorView.systemUiVisibility =
-                      View.SYSTEM_UI_FLAG_FULLSCREEN or
-                          View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                          View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                          View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-
-                  val raiz = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-
-                  val video = VideoView(this).apply { keepScreenOn = true }
-                  player = video
-                  raiz.addView(video, FrameLayout.LayoutParams(cheio, cheio, Gravity.CENTER))
-
-                  val carregando = ProgressBar(this).apply {
-                      indeterminateTintList = ColorStateList.valueOf(vermelho)
-                  }
-                  raiz.addView(carregando, FrameLayout.LayoutParams(px(48), px(48), Gravity.CENTER))
-
-                  val controles = MediaController(this)
-                  controles.setAnchorView(video)
-                  video.setMediaController(controles)
-
-                  video.setOnPreparedListener { mp ->
-                      carregando.visibility = View.GONE
-                      mp.start()
-                  }
-                  video.setOnErrorListener { _, _, _ ->
-                      carregando.visibility = View.GONE
-                      Toast.makeText(
-                          this,
-                          "Não deu para reproduzir aqui. Tente transmitir pelo Web Video Caster.",
-                          Toast.LENGTH_LONG
-                      ).show()
-                      true
-                  }
-                  video.setVideoURI(Uri.parse(url))
-
-                  val voltar = texto("←  $titulo", 14f, Color.WHITE, true).apply {
-                      background = forma(Color.parseColor("#66000000"), 20)
-                      setPadding(px(14), px(8), px(14), px(8))
-                      setOnClickListener { sairDoPlayer() }
-                  }
-                  raiz.addView(
-                      voltar,
-                      FrameLayout.LayoutParams(auto, auto, Gravity.TOP or Gravity.START).apply {
-                          setMargins(px(16), px(16), 0, 0)
-                      }
-                  )
-
-                  setContentView(raiz)
-              }
-
-              private fun sairDoPlayer() {
-                  player?.stopPlayback()
-                  player = null
-                  requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                  window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
-                  val s = serieAtual
-                  if (s != null) mostrarSerie(s) else mostrarSeries()
-              }
-
-              // ---------- abrir no Web Video Caster ----------
-
-              private fun abrir(url: String) {
-                  if (!url.startsWith("http")) {
-                      Toast.makeText(this, "Link ainda não configurado", Toast.LENGTH_SHORT).show()
-                      return
-                  }
-                  val uri = Uri.parse(url)
-
-                  try {
-                      startActivity(Intent(Intent.ACTION_VIEW).apply {
-                          setDataAndType(uri, "video/*")
-                          setPackage(wvcPackage)
-                      })
-                      return
-                  } catch (_: ActivityNotFoundException) {
-                  }
-
-                  try {
-                      startActivity(Intent(Intent.ACTION_VIEW, uri).setPackage(wvcPackage))
-                      return
-                  } catch (_: ActivityNotFoundException) {
-                  }
-
-                  Toast.makeText(this, "Web Video Caster não encontrado", Toast.LENGTH_SHORT).show()
-                  startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, uri), "Abrir com"))
-              }
+          function sai(id){
+            if(!conns[id])return;
+            delete conns[id];
+            const nxt=S.turn===id&&S.players.length>2?prox(id):S.turn;
+            S.players=S.players.filter(p=>p.id!==id);
+            if(S.players.length<2)S.phase='lobby';
+            else if(S.phase!=='lobby'){
+              if(S.setter===id)rodada();else S.turn=nxt;
+            }
+            envia();
           }
-          EOF
-      - name: Compilar
-        working-directory: /tmp/lelecine
-        run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
+          function acao(id,d){
+            if(d.t==='start'&&id==='H'&&S.phase==='lobby'&&S.players.length>1){
+              S.si=Math.random()*S.players.length|0;rodada();
+            }else if(d.t==='word'&&S.phase==='word'&&id===S.setter){
+              const w=String(d.w).trim().toUpperCase();
+              if(!/^[A-ZÀ-Ü -]{2,24}$/.test(w)||norm(w).replace(/[^A-Z]/g,'').length<2)return;
+              S.word=w;S.phase='play';
+            }else if(d.t==='letra'&&S.phase==='play'&&id===S.turn){
+              const l=String(d.l);
+              if(!/^[A-Z]$/.test(l)||S.used.includes(l))return;
+              S.used.push(l);
+              const n=[...norm(S.word)].filter(c=>c===l).length;
+              const p=S.players.find(p=>p.id===id);
+              if(n){p.score+=n;S.msg=p.name+' acertou a letra '+l;}
+              else{S.errors++;S.msg=p.name+' errou a letra '+l;}
+              if([...norm(S.word)].every(c=>!/[A-Z]/.test(c)||S.used.includes(c))){
+                S.phase='end';S.msg=p.name+' descobriu a palavra!';
+              }else if(S.errors>=6){
+                S.phase='end';S.msg='Enforcado! Ponto para '+nomeDe(S.setter);
+                S.players.find(p=>p.id===S.setter).score+=3;
+              }else S.turn=prox(id);
+            }else if(d.t==='next'&&id==='H'&&S.phase==='end')rodada();
+            else return;
+            envia();
+          }
+          function visao(){
+            const mask=[...(S.word||'')].map(c=>{
+              const n=norm(c);
+              return S.phase==='end'||!/[A-Z]/.test(n)||S.used.includes(n)?c:'';
+            });
+            return {phase:S.phase,players:S.players,setter:S.setter,turn:S.turn,used:S.used,errors:S.errors,msg:S.msg,mask};
+          }
+          function envia(){
+            const v=visao();
+            Object.values(conns).forEach(c=>c.send({v}));
+            V=v;tela();
+          }
+          const manda=d=>host?acao('H',d):conn.send(d);
+          function palavra(){
+            const w=$('pal').value.trim();
+            if(!/^[A-Za-zÀ-ü -]{2,24}$/.test(w))return aviso('Use de 2 a 24 letras.');
+            aviso('');manda({t:'word',w});
+          }
+          function convidar(){
+            const link=location.origin+location.pathname+'?sala='+code;
+            if(navigator.share)navigator.share({title:'Forca',url:link}).catch(()=>{});
+            else navigator.clipboard.writeText(link).then(()=>aviso('Link copiado!'));
+          }
+          function tela(){
+            const n=id=>esc((V.players.find(p=>p.id===id)||{}).name||'');
+            const lista=V.players.map(p=>`<div class="p ${V.phase==='play'&&p.id===V.turn?'vez':''}"><span>${esc(p.name)}${p.id===me?' (você)':''}${V.phase!=='lobby'&&p.id===V.setter?' ✏️':''}</span><span>${p.score} pts</span></div>`).join('');
+            let h='';
+            if(V.phase==='lobby'){
+              h=`<h2>Código da sala</h2><div class="code">${esc(code)}</div>
+              <button class="alt" onclick="convidar()">Convidar amigos</button>${lista}
+              ${host?`<button ${V.players.length<2?'disabled':''} onclick="manda({t:'start'})">Começar partida</button>`:'<h2>Esperando o dono da sala começar</h2>'}`;
+            }else if(V.phase==='word'){
+              h=lista+(V.setter===me
+                ?`<h2>Você escolhe a palavra</h2><input id="pal" type="password" maxlength="24" placeholder="Palavra secreta" autocomplete="off"><button onclick="palavra()">Esconder palavra</button>`
+                :`<h2>${n(V.setter)} está escolhendo a palavra...</h2>`);
+            }else{
+              const partes=['<circle cx="120" cy="58" r="18"/>','<path d="M120 76V125"/>','<path d="M120 90L98 108"/>','<path d="M120 90L142 108"/>','<path d="M120 125L102 155"/>','<path d="M120 125L138 155"/>'];
+              const vez=V.turn===me&&V.phase==='play';
+              h=`${lista}<svg viewBox="0 0 170 190"><path d="M20 180H110M45 180V15H120V40"/>${partes.slice(0,V.errors).join('')}</svg>
+              <div class="word">${V.mask.map(c=>`<b class="${c===' '?'sp':''}">${esc(c)}</b>`).join('')}</div>
+              <p>${esc(V.msg)}</p>`;
+              if(V.phase==='end')h+=host?`<button onclick="manda({t:'next'})">Próxima rodada</button>`:'<h2>Esperando a próxima rodada</h2>';
+              else{
+                h+=`<h2>${vez?'Sua vez!':V.setter===me?'Os outros estão adivinhando':'Vez de '+n(V.turn)}</h2>
+                <div class="keys">${[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map(l=>`<button ${!vez||V.used.includes(l)?'disabled':''} onclick="manda({t:'letra',l:'${l}'})">${l}</button>`).join('')}</div>`;
+              }
+            }
+            $('app').innerHTML=h;
+          }
+          menu();
+          </script></body></html>
+          FIM
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
         with:
-          name: lelecine-apk
-          path: /tmp/lelecine/app/build/outputs/apk/debug/app-debug.apk
+          path: site
+      - id: pages
+        uses: actions/deploy-pages@v4
