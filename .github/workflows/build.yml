@@ -87,7 +87,7 @@ jobs:
                 if(!d)return;
                 if(d.t==='join'){
                   if(conns[c.peer])return;
-                  if(S.players.length>=4){c.send({t:'cheia'});return;}
+                  if(S.players.length>=5){c.send({t:'cheia'});return;}
                   conns[c.peer]=c;
                   S.players.push({id:c.peer,name:String(d.name).slice(0,14),score:0});
                   envia();
@@ -110,7 +110,7 @@ jobs:
               conn=peer.connect(PRE+code,{reliable:true});
               conn.on('open',()=>conn.send({t:'join',name:nome}));
               conn.on('data',d=>{
-                if(d.t==='cheia')return aviso('Sala cheia (máximo 4).');
+                if(d.t==='cheia')return aviso('Sala cheia (máximo 5).');
                 V=d.v;aviso('');tela();
               });
               conn.on('close',()=>{menu();aviso('A sala foi fechada.');});
